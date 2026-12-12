@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Highway Drive Pro — 3D Otoyol Sürüş Simülatörü</title>
+  <link rel="stylesheet" href="./src/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas" aria-label="3D Otoyol Sürüş Simülatörü"></canvas>
+
+    <!-- Damage / Collision Vignette -->
+    <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
+
+    <!-- Startup / Loading Overlay -->
+    <div id="start-overlay" class="overlay-screen">
+      <div class="start-card">
+        <div class="brand-badge">3D WEB SİMÜLATÖR</div>
+        <h1 class="brand-title">HIGHWAY DRIVE <span>PRO</span></h1>
+        <p class="brand-subtitle">Gerçekçi Kokpit, Canlı Dikiz Aynaları ve Akıllı Otoyol Trafiği</p>
+
+        <div id="loading-area" class="loading-area">
+          <div class="loading-bar-track">
+            <div id="loading-bar-fill" class="loading-bar-fill"></div>
+          </div>
+          <div id="loading-status" class="loading-status">3D Sahne ve PBR dokular hazırlanıyor...</div>
+        </div>
+
+        <button id="btn-start-drive" class="btn-primary hidden" type="button">
+          SÜRÜŞE BAŞLA
+        </button>
+
+        <div class="quick-keys">
+          <span><kbd>W</kbd><kbd>S</kbd> Gaz / Fren</span>
+          <span><kbd>A</kbd><kbd>D</kbd> Direksiyon</span>
+          <span><kbd>Q</kbd><kbd>E</kbd> Sinyal</span>
+          <span><kbd>H</kbd> Dörtlü</span>
+          <span><kbd>L</kbd> Far</span>
+          <span><kbd>K</kbd> Korna</span>
+          <span><kbd>R</kbd> Silecek</span>
+          <span><kbd>Space</kbd> El Freni</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Portrait Orientation Hint (Mobile) -->
+    <div id="orientation-hint" class="orientation-hint hidden">
+      <div class="orientation-box">
+        <div class="rotate-icon">📱↻</div>
+        <p>En iyi sürüş deneyimi için telefonunuzu <strong>yatay</strong> konuma çevirin.</p>
+        <button id="btn-dismiss-orientation" class="btn-subtle" type="button">Yine de Devam Et</button>
+      </div>
+    </div>
+
+    <!-- In-Game Minimal HUD -->
+    <div id="hud" class="hud hidden">
+      <!-- Top Bar -->
+      <div class="hud-top">
+        <!-- Mission Card -->
+        <div class="hud-mission-card" id="mission-card">
+          <div class="mission-header">
+            <span class="mission-tag" id="mission-tag">GÖREV 1/6</span>
+            <span class="mission-reward" id="mission-score">0 Puan</span>
+          </div>
+          <div class="mission-title" id="mission-title">Otoyola Çıkış</div>
+          <div class="mission-progress-track">
+            <div class="mission-progress-fill" id="mission-progress-fill"></div>
+          </div>
+          <div class="mission-detail" id="mission-detail">0.0 / 1.5 km</div>
+        </div>
+
+        <!-- Center Telemetry Strip -->
+        <div class="hud-telemetry">
+          <div class="tele-item">
+            <span class="tele-label">HIZ</span>
+            <span class="tele-value" id="hud-speed">0</span>
+            <span class="tele-unit">km/s</span>
+          </div>
+          <div class="tele-divider"></div>
+          <div class="tele-item">
+            <span class="tele-label">VİTES</span>
+            <span class="tele-value tele-gear" id="hud-gear">D1</span>
+          </div>
+          <div class="tele-divider"></div>
+          <div class="tele-item">
+            <span class="tele-label">MESAFE</span>
+            <span class="tele-value" id="hud-distance">0.0</span>
+            <span class="tele-unit">km</span>
+          </div>
+          <div class="tele-divider"></div>
+          <div class="tele-item">
+            <span class="tele-label">HASAR</span>
+            <div class="damage-mini-bar">
+              <div id="hud-damage-fill" class="damage-mini-fill"></div>
+            </div>
+            <span class="tele-unit" id="hud-damage-text">0%</span>
+          </div>
+        </div>
+
+        <!-- Top Right Action Buttons -->
+        <div class="hud-top-actions">
+          <div id="fps-counter" class="fps-pill hidden">60 FPS</div>
+          <button id="btn-fullscreen" class="icon-btn" type="button" title="Tam Ekran">⛶</button>
+          <button id="btn-settings" class="icon-btn" type="button" title="Ayarlar (Esc)">⚙</button>
+        </div>
+      </div>
+
+      <!-- Toast / Event Notification Banner -->
+      <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+      <!-- Critical Damage / Reset Banner -->
+      <div id="wreck-overlay" class="wreck-overlay hidden">
+        <div class="wreck-card">
+          <h2>ARAÇ AĞIR HASAR ALDI</h2>
+          <p id="wreck-stats">Mesafe: 0.0 km • Sollama: 0</p>
+          <button id="btn-repair-restart" class="btn-primary" type="button">ARACI ONAR VE DEVAM ET</button>
+        </div>
+      </div>
+
+      <!-- Vehicle Controls Strip (Accessible via Mouse & Touch) -->
+      <div class="vehicle-controls-bar" id="vehicle-controls-bar">
+        <button id="ctrl-signal-left" class="veh-btn" type="button" title="Sol Sinyal (Q)">◀</button>
+        <button id="ctrl-hazard" class="veh-btn" type="button" title="Dörtlü Flaşör (H)">⚠</button>
+        <button id="ctrl-signal-right" class="veh-btn" type="button" title="Sağ Sinyal (E)">▶</button>
+        <div class="veh-sep"></div>
+        <button id="ctrl-headlights" class="veh-btn" type="button" title="Farlar (L)">☀</button>
+        <button id="ctrl-wipers" class="veh-btn" type="button" title="Silecekler (R)">≈</button>
+        <button id="ctrl-horn" class="veh-btn" type="button" title="Korna (K)">📢</button>
+        <button id="ctrl-handbrake" class="veh-btn" type="button" title="El Freni (Space)">P</button>
+      </div>
+
+      <!-- Mobile / Touch Driving Controls -->
+      <div id="touch-controls" class="touch-controls hidden">
+        <!-- Left Side: Touch Steering Wheel OR Steer Buttons -->
+        <div class="touch-left">
+          <div id="touch-wheel-zone" class="touch-wheel-zone">
+            <div id="touch-wheel-visual" class="touch-wheel-visual">
+              <div class="wheel-rim">
+                <div class="wheel-marker"></div>
+                <div class="wheel-spoke spoke-left"></div>
+                <div class="wheel-spoke spoke-right"></div>
+                <div class="wheel-spoke spoke-bottom"></div>
+                <div class="wheel-hub">HD</div>
+              </div>
+            </div>
+          </div>
+          <div id="touch-buttons-zone" class="touch-buttons-zone hidden">
+            <button id="touch-steer-left" class="steer-pad-btn" type="button">◀</button>
+            <button id="touch-steer-right" class="steer-pad-btn" type="button">▶</button>
+          </div>
+        </div>
+
+        <!-- Right Side: Pedals -->
+        <div class="touch-right">
+          <button id="touch-brake" class="pedal-btn pedal-brake" type="button">
+            <span class="pedal-ribs"></span>
+            <span class="pedal-label">FREN</span>
+          </button>
+          <button id="touch-gas" class="pedal-btn pedal-gas" type="button">
+            <span class="pedal-ribs"></span>
+            <span class="pedal-label">GAZ</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h2 id="settings-title">Ayarlar</h2>
+          <button id="btn-close-settings" class="icon-btn" type="button" aria-label="Kapat">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="setting-group">
+            <h3>Görüntü ve Performans</h3>
+            <label class="setting-row">
+              <span>Grafik Kalitesi</span>
+              <select id="set-graphics">
+                <option value="low">Düşük (Yüksek FPS)</option>
+                <option value="medium">Orta (Dengeli)</option>
+                <option value="high">Yüksek (Maksimum Detay)</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Ayna Görüntü Kalitesi</span>
+              <select id="set-mirror-quality">
+                <option value="low">Düşük (Hızlı)</option>
+                <option value="medium">Orta (Önerilen)</option>
+                <option value="high">Yüksek (Net)</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Ortam Aydınlatması</span>
+              <select id="set-lighting">
+                <option value="day">Gündüz (Açık Hava)</option>
+                <option value="sunset">Gün Batımı (Altın Saat)</option>
+                <option value="night">Gece (Otoyol Işıkları)</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Kamera Görüş Açısı (FOV): <strong id="val-fov">68°</strong></span>
+              <input id="set-fov" type="range" min="55" max="85" step="1" />
+            </label>
+            <label class="setting-row">
+              <span>FPS Göstergesi</span>
+              <input id="set-show-fps" type="checkbox" />
+            </label>
+            <div class="setting-row">
+              <span>Ekran Modu</span>
+              <button id="set-fullscreen-btn" class="btn-subtle" type="button">Tam Ekranı Değiştir</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <h3>Sürüş ve Kontroller</h3>
+            <label class="setting-row">
+              <span>Kontrol Türü</span>
+              <select id="set-control-type">
+                <option value="auto">Otomatik (Cihaza Göre)</option>
+                <option value="keyboard">Klavye / Gamepad</option>
+                <option value="touch-wheel">Dokunmatik Direksiyon</option>
+                <option value="touch-buttons">Dokunmatik Yön Butonları</option>
+              </select>
+            </label>
+            <label class="setting-row">
+              <span>Direksiyon Hassasiyeti: <strong id="val-steer-sens">1.0</strong></span>
+              <input id="set-steer-sens" type="range" min="0.5" max="2.0" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>Direksiyon Merkezleme Hızı: <strong id="val-steer-return">1.0</strong></span>
+              <input id="set-steer-return" type="range" min="0.5" max="2.0" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>Gaz Hassasiyeti: <strong id="val-gas-sens">1.0</strong></span>
+              <input id="set-gas-sens" type="range" min="0.5" max="2.0" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>Fren Hassasiyeti: <strong id="val-brake-sens">1.0</strong></span>
+              <input id="set-brake-sens" type="range" min="0.5" max="2.0" step="0.05" />
+            </label>
+          </div>
+
+          <div class="setting-group">
+            <h3>Ses Sistemi</h3>
+            <label class="setting-row">
+              <span>Genel Ses Seviyesi: <strong id="val-master-vol">80%</strong></span>
+              <input id="set-master-vol" type="range" min="0" max="1" step="0.05" />
+            </label>
+            <label class="setting-row">
+              <span>Motor Sesi Seviyesi: <strong id="val-engine-vol">75%</strong></span>
+              <input id="set-engine-vol" type="range" min="0" max="1" step="0.05" />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-reset-settings" class="btn-subtle" type="button">Varsayılana Sıfırla</button>
+          <button id="btn-resume-game" class="btn-primary btn-compact" type="button">Sürüşe Devam Et</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
